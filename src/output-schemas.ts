@@ -60,7 +60,7 @@ function heldBackItem(): Schema {
     {
       email: string('The held-back address'),
       reason: string(
-        'Why: invalid_address (cannot exist), no_mail_server (domain takes no email), previously_bounced (hard-bounced for a Groundmail sender in the last 90 days), mailbox_not_found, or likely_bot_signup (looks like a bot sign-up; only when the send opted in)',
+        'Why: suppressed (on the suppression list), invalid_address (cannot exist), no_mail_server (domain takes no email), previously_bounced (hard-bounced for a Groundmail sender in the last 90 days), mailbox_not_found, or likely_bot_signup (looks like a bot sign-up; only when the send opted in)',
       ),
     },
     ['email', 'reason'],
@@ -109,7 +109,7 @@ export const emailItem: Schema = object(
     delivery: emailDelivery,
     held_back: arrayOf(
       heldBackItem(),
-      'Recipients Groundmail validation held back before sending, with why; empty when none were',
+      'Recipients held back before sending (suppressed, or by Groundmail validation), with why; empty when none were',
     ),
     test: boolean(
       'True when the email never reached the mail server: sent with a test key (gm_test_…) or only to simulator addresses. Its status and events are simulated',
@@ -1037,6 +1037,10 @@ export const mailboxSendOutput: ObjectSchema = object(
     thread_id: string('Its thread (thd_…)'),
     email_id: string('The email (msg_…), for get_email and delivery events'),
     status: string('Where the email is, such as queued'),
+    held_back: arrayOf(
+      heldBackItem(),
+      'Present when some recipients were held back (suppressed, or by Groundmail validation); the message went to the others',
+    ),
   },
   ['message_id', 'thread_id', 'status'],
 )
