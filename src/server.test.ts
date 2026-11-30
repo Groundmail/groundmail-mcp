@@ -465,6 +465,7 @@ const TOOL_ARGS: Record<string, Record<string, unknown>> = {
   wait_for_mailbox_message: { mailbox: 'mbx_1', timeout: 5 },
   get_mailbox_attachment: { mailbox: 'mbx_1', message_id: 'mbm_1', attachment_id: 'att_1' },
   delete_mailbox: { mailbox: 'mbx_1' },
+  delete_mailboxes: { mailboxes: ['mbx_1', 'mbx_2'] },
   forward_mailbox: { mailbox: 'mbx_1', to: 'bot@agents.acme.dev' },
   send_mailbox_message: { mailbox: 'mbx_1', to: 'ada@example.com', subject: 'Hello', text: 'Hi' },
   reply_to_mailbox_message: { mailbox: 'mbx_1', message_id: 'mbm_1', text: 'Thanks' },
@@ -547,6 +548,7 @@ const mailboxMessage = {
 API_RESPONSES.create_mailbox = { mailbox }
 API_RESPONSES.list_mailboxes = { data: [mailbox], has_more: false, next_cursor: null }
 API_RESPONSES.delete_mailbox = { deleted: true, id: 'mbx_1' }
+API_RESPONSES.delete_mailboxes = { deleted: ['mbx_1'], not_found: ['mbx_2'] }
 API_RESPONSES.forward_mailbox = {
   mailbox: { ...mailbox, status: 'forwarding', forwarding: { to: 'bot@agents.acme.dev', until: NOW, active: true } },
 }
@@ -574,6 +576,7 @@ const WRAPPED_TOOLS = new Set([
 /** Which tool a request belongs to, by method and path. */
 function toolForRequest(method: string, path: string, body: string | undefined): string {
   const action = body ? (JSON.parse(body) as { action?: string }).action : undefined
+  if (path === '/mailboxes/delete') return 'delete_mailboxes'
   if (path.startsWith('/mailboxes/')) {
     if (path.includes('/attachments/')) return 'get_mailbox_attachment'
     if (path.endsWith('/forward')) return 'forward_mailbox'
@@ -728,7 +731,7 @@ describe('tool definitions', () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((tool) => tool.name).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort())
-    expect(tools).toHaveLength(65)
+    expect(tools).toHaveLength(66)
   })
 
   it('gives every tool a description, a title and complete annotations', async () => {
@@ -814,6 +817,7 @@ describe('tool definitions', () => {
       'cancel_batch',
       'create_mailbox',
       'delete_mailbox',
+      'delete_mailboxes',
       'delete_webhook',
       'enable_dmarc_monitoring',
       'forward_mailbox',

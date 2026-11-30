@@ -15,6 +15,7 @@ const MAILBOX_TOOLS = [
   'label_mailbox_thread',
   'get_mailbox_attachment',
   'delete_mailbox',
+  'delete_mailboxes',
   'send_mailbox_message',
   'reply_to_mailbox_message',
   'forward_mailbox',
@@ -100,6 +101,7 @@ function mockClient() {
       create: vi.fn().mockResolvedValue({ id: 'mbx_1', address: 'bot@agents.groundmailbox.com', status: 'active' }),
       list: vi.fn().mockResolvedValue({ data: [], has_more: false, next_cursor: null }),
       delete: vi.fn().mockResolvedValue({ deleted: true, id: 'mbx_1' }),
+      deleteMany: vi.fn().mockResolvedValue({ deleted: ['mbx_1'], not_found: ['agent-9'] }),
       forward: vi.fn().mockResolvedValue({ id: 'mbx_1', address: 'old@agents.groundmailbox.com', status: 'forwarding' }),
       wait: vi.fn().mockResolvedValue(message),
       threads: {
@@ -242,6 +244,19 @@ describe('mailbox tools', () => {
     const deleted = await callMcpTool(client as never, 'delete_mailbox', { mailbox: 'mbx_1' })
     expect(deleted.structuredContent).toEqual({ deleted: true, id: 'mbx_1' })
     expect((await callMcpTool(client as never, 'delete_mailbox', {})).isError).toBe(true)
+  })
+
+  it('delete_mailboxes deletes up to 100 in one call (issue #876)', async () => {
+    const client = mockClient()
+    const deleted = await callMcpTool(client as never, 'delete_mailboxes', { mailboxes: ['mbx_1', 'agent-9'] })
+    expect(client.mailboxes.deleteMany).toHaveBeenCalledWith(['mbx_1', 'agent-9'])
+    expect(deleted.structuredContent).toEqual({ deleted: ['mbx_1'], not_found: ['agent-9'] })
+
+    expect((await callMcpTool(client as never, 'delete_mailboxes', {})).isError).toBe(true)
+    expect((await callMcpTool(client as never, 'delete_mailboxes', { mailboxes: [] })).isError).toBe(true)
+    const tooMany = await callMcpTool(client as never, 'delete_mailboxes', { mailboxes: Array.from({ length: 101 }, (_, i) => `mbx_${i}`) })
+    expect(tooMany.isError).toBe(true)
+    expect(client.mailboxes.deleteMany).toHaveBeenCalledTimes(1)
   })
 
   it.each([

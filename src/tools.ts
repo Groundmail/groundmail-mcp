@@ -28,6 +28,7 @@ import {
   createWebhookOutput,
   deliverabilityOutput,
   deleteMailboxOutput,
+  deleteMailboxesOutput,
   dmarcOutput,
   domainItem,
   domainWithRecordsOutput,
@@ -770,6 +771,14 @@ export async function callMcpTool(
         if (!mailbox) return textResult('Missing required argument: mailbox', true)
         return textResult(await client.mailboxes.delete(mailbox))
       }
+      case 'delete_mailboxes': {
+        const mailboxes = optStringArray(args, 'mailboxes')
+        if (!mailboxes?.length) return textResult('Missing required argument: mailboxes (1 to 100 mailboxes)', true)
+        if (mailboxes.length > MAX_MAILBOXES_PER_DELETE) {
+          return textResult(`At most ${MAX_MAILBOXES_PER_DELETE} mailboxes per call; split the list`, true)
+        }
+        return textResult(await client.mailboxes.deleteMany(mailboxes))
+      }
       case 'list_mailbox_threads': {
         const mailbox = optString(args, 'mailbox')
         if (!mailbox) return textResult('Missing required argument: mailbox', true)
@@ -972,6 +981,9 @@ const idempotencyProp = {
   type: 'string',
   description: 'A retry with the same value sends the email only once',
 }
+
+/** The most mailboxes one delete_mailboxes call takes, as `POST /mailboxes/delete` does. */
+const MAX_MAILBOXES_PER_DELETE = 100
 
 const mailboxProp = {
   type: 'string',
@@ -2328,6 +2340,31 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     outputSchema: deleteMailboxOutput,
     annotations: {
       title: 'Delete mailbox',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'delete_mailboxes',
+    description: `Delete up to ${MAX_MAILBOXES_PER_DELETE} mailboxes and all their mail in one call, for good: for cleaning up mailboxes made per test run or per agent. Entries that match no mailbox, including ones already deleted, come back in not_found. A hosted address is never given out again. ${UNTRUSTED_MAIL}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mailboxes: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_MAILBOXES_PER_DELETE,
+          items: mailboxProp,
+          description: 'The mailboxes to delete: ids (mbx_…), addresses or your external ids',
+        },
+      },
+      required: ['mailboxes'],
+    },
+    outputSchema: deleteMailboxesOutput,
+    annotations: {
+      title: 'Delete mailboxes',
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,

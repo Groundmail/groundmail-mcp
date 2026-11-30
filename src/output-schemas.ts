@@ -928,6 +928,14 @@ export const deleteMailboxOutput: ObjectSchema = object(
   ['deleted', 'id'],
 )
 
+export const deleteMailboxesOutput: ObjectSchema = object(
+  {
+    deleted: arrayOf(string('A deleted mailbox\'s id'), 'The ids (mbx_…) of the mailboxes deleted, in the order asked'),
+    not_found: arrayOf(string('An entry as sent'), 'Entries that matched no mailbox this key can see, including ones already deleted'),
+  },
+  ['deleted', 'not_found'],
+)
+
 const untrustedNotice = string('How to read the untrusted blocks in this result')
 const untrustedMarker = boolean('Always true: this came from a stranger')
 const untrustedContent = string(

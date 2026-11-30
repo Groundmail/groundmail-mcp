@@ -1,6 +1,6 @@
 {
   "name": "groundmail-mcp",
-  "version": "0.31.5",
+  "version": "0.32.0",
   "mcpName": "io.github.Groundmail/groundmail",
   "description": "Groundmail MCP server: send and receive email, give agents mailboxes, manage domains, templates, webhooks and suppressions from Claude, Cursor, ChatGPT and other MCP clients",
   "license": "MIT",
@@ -41,12 +41,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "groundmail": "0.59.1"
+    "groundmail": "0.60.0"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "@types/node": "^22"
   },
   "bugs": {
