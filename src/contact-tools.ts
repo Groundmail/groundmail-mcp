@@ -276,7 +276,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   {
     name: 'get_broadcast_audience',
     description:
-      'Who a broadcast would reach now: people on its lists once each, minus unsubscribed, bounced or complained, and whether sending would be refused (over 1,000 before the first broadcast finishes) or wait for review (over 5,000 a day). Sends nothing.',
+      'Who a broadcast would reach now: people on its lists once each, minus unsubscribed, bounced or complained, and whether sending would be refused (over 1,000 before a broadcast has been delivered to at least 300 people and those results are a day old) or wait for review (over 5,000 a day). Sends nothing.',
     inputSchema: { type: 'object', properties: { id: broadcastIdProp }, required: ['id'] },
     outputSchema: broadcastAudienceOutput,
     annotations: readOnly('Get broadcast audience'),
