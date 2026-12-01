@@ -294,7 +294,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'send_test_broadcast',
-    description: `Send a broadcast to up to ${MAX_TEST_ADDRESSES} addresses as a test, with [Test] before the subject. A sent email cannot be taken back.`,
+    description: `Send a broadcast to up to ${MAX_TEST_ADDRESSES} addresses as a test, with [Test] before the subject. A sent email cannot be taken back. With a test API key (gm_test_…) each email is recorded and nothing is delivered.`,
     inputSchema: {
       type: 'object',
       properties: { id: broadcastIdProp, to: { type: 'array', items: { type: 'string' }, description: `1 to ${MAX_TEST_ADDRESSES} addresses` } },
@@ -306,7 +306,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   {
     name: 'send_broadcast',
     description:
-      'Send a draft to everyone on its lists now, or at scheduled_at (up to 30 days ahead). It goes out over the next hours as the daily limit allows and pauses itself on high complaints or bounces. Needs newsletter approval and a mailing address in the brand. A sent email cannot be taken back.',
+      'Send a draft to everyone on its lists now, or at scheduled_at (up to 30 days ahead). It goes out over the next hours as the daily limit allows and pauses itself on high complaints or bounces. Needs newsletter approval and a mailing address in the brand. A sent email cannot be taken back. With a test API key (gm_test_…) every recipient is recorded as a test email and nothing is delivered; the broadcast does not count toward the size limits.',
     inputSchema: {
       type: 'object',
       properties: { id: broadcastIdProp, scheduled_at: { type: 'string', description: 'When to send (ISO 8601). Left out, it sends now' } },

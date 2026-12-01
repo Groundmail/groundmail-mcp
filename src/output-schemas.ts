@@ -128,7 +128,7 @@ export const emailItem: Schema = object(
       'External id of the tenant the email was sent as. Present only when it was sent as a tenant; null once that tenant is deleted',
     ),
     tenant_deleted: boolean('True when the email was sent as a tenant that has since been deleted. Absent otherwise'),
-    stream: string('Mail stream it went out on: transactional, product or newsletter (each sends from its own IPs)'),
+    stream: string('Mail stream it went out on: transactional, product or newsletter (transactional mail sends from its own IPs, and product and newsletter mail share IPs built for that kind of mail)'),
     detected_category: nullableString(
       'What Groundmail decided the email is: transactional or product. Null while it is being checked, when its template was not settled yet, and for mail Groundmail does not check (newsletter, tests)',
     ),
@@ -1165,9 +1165,10 @@ export const broadcastItem: Schema = object(
     started_at: nullableString('When recipients were fixed and sending began'),
     completed_at: nullableString('ISO 8601'),
     pause: { type: ['object', 'null'], description: 'Set while paused: reason (manual, bounce_rate, complaint_rate) and message' },
-    hold: { type: ['object', 'null'], description: 'Set while waiting to carry on by itself, such as for the daily sending limit: reason, message, resume_at' },
+    hold: { type: ['object', 'null'], description: 'Set while waiting to carry on by itself, such as for the daily sending limit. reason broadcasts_disabled means sending is temporarily stopped. Also message and resume_at' },
     approval: { type: 'object', description: 'required (waiting for review), approved_at, recipient_limit' },
     failure_message: nullableString('Why it failed'),
+    test: boolean('True when a test API key started it. Every recipient is a test email and nothing is delivered'),
     recipients: described(
       object({
         total: number('Recipients'),
