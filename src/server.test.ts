@@ -148,7 +148,37 @@ const bucket = {
 }
 
 /** What the API returns for each tool's request, as the routes build it. */
+const CONTACT = { id: 'c1', email: 'ada@example.com', external_id: null, first_name: 'Ada', last_name: null, attributes: { plan: 'pro' }, status: 'subscribed', consent: { source: 'signup_form', at: NOW }, source: 'api', created_at: NOW, updated_at: NOW }
+const LIST = { id: 'l1', name: 'Beta users', key: 'beta-users', description: null, contact_count: 1, created_at: NOW, updated_at: NOW }
+const CONTACT_IMPORT = { id: 'imp1', status: 'queued', filename: 'users.csv', rows: { processed: 0, created: 0, updated: 0, invalid: 0 }, row_errors: [], failure_message: null, completed_at: null }
+const BROADCAST = { id: 'b1', name: 'December', status: 'draft', lists: ['l1'], from: 'News <news@example.com>', subject: 'Hi', template: null, scheduled_at: null, started_at: null, completed_at: null, pause: null, hold: null, approval: { required: false, approved_at: null, recipient_limit: null }, failure_message: null, recipients: { total: 0, sent: 0, skipped: 0, failed: 0, remaining: 0 } }
+
 const API_RESPONSES: Record<string, unknown> = {
+  list_contacts: { data: [CONTACT], has_more: false, next_cursor: null },
+  add_contact: { contact: CONTACT },
+  add_contacts: { created: 1, updated: 0, errors: [{ index: 1, message: '`email` must be a valid email address' }] },
+  update_contact: { contact: CONTACT },
+  delete_contact: { ok: true },
+  list_lists: { data: [LIST], has_more: false, next_cursor: null },
+  create_list: { list: LIST },
+  delete_list: { ok: true },
+  add_contacts_to_list: { added: 1, not_found: { contact_ids: [], emails: ['nobody@example.com'] } },
+  remove_contact_from_list: { ok: true },
+  import_contacts_csv: { import: CONTACT_IMPORT },
+  get_contact_import: { import: CONTACT_IMPORT },
+  list_broadcasts: { data: [BROADCAST], has_more: false, next_cursor: null },
+  get_broadcast: { broadcast: BROADCAST },
+  create_broadcast: { broadcast: BROADCAST },
+  update_broadcast: { broadcast: BROADCAST },
+  delete_broadcast: { ok: true },
+  get_broadcast_audience: { recipients: 3, left_out: 1, first_broadcast: true, recent_volume: 0, over_first_limit: false, needs_approval: false },
+  get_broadcast_preview: { preview: { from: 'News <news@example.com>', subject: 'Hi Ada', html: '<p>Hi Ada</p>', text: null, as: 'ada@example.com' } },
+  send_test_broadcast: { data: [{ to: 'me@example.com', email_id: 'msg_t1', error: null }] },
+  send_broadcast: { broadcast: { ...BROADCAST, status: 'sending' } },
+  pause_broadcast: { broadcast: { ...BROADCAST, status: 'paused' } },
+  resume_broadcast: { broadcast: { ...BROADCAST, status: 'sending' } },
+  cancel_broadcast: { broadcast: { ...BROADCAST, status: 'cancelled' } },
+  list_broadcast_recipients: { data: [{ id: 'r1', contact_id: 'c1', email: 'ada@example.com', status: 'sent', reason: null, email_id: 'msg_1', updated_at: NOW }], has_more: false, next_cursor: null },
   get_import_report: undefined,
   import_from_provider: {
     migration: {
@@ -420,6 +450,28 @@ API_RESPONSES.list_received_emails = {
 }
 
 const TOOL_ARGS: Record<string, Record<string, unknown>> = {
+  add_contact: { email: 'ada@example.com', consent_source: 'signup_form', attributes: { plan: 'pro' } },
+  add_contacts: { contacts: [{ email: 'ada@example.com' }, { email: 'nope' }], consent_source: 'import' },
+  update_contact: { id: 'c1', first_name: 'Ada' },
+  delete_contact: { id: 'c1' },
+  create_list: { name: 'Beta users' },
+  delete_list: { list: 'beta-users' },
+  add_contacts_to_list: { list: 'beta-users', emails: ['ada@example.com', 'nobody@example.com'] },
+  remove_contact_from_list: { list: 'beta-users', contact_id: 'c1' },
+  import_contacts_csv: { csv: 'email\nada@example.com\n', consent_source: 'signup_form' },
+  get_contact_import: { id: 'imp1' },
+  get_broadcast: { id: 'b1' },
+  create_broadcast: { name: 'December', lists: ['beta-users'], subject: 'Hi', html: '<p>Hi</p>' },
+  update_broadcast: { id: 'b1', template: null },
+  delete_broadcast: { id: 'b1' },
+  get_broadcast_audience: { id: 'b1' },
+  get_broadcast_preview: { id: 'b1', email: 'ada@example.com' },
+  send_test_broadcast: { id: 'b1', to: ['me@example.com'] },
+  send_broadcast: { id: 'b1' },
+  pause_broadcast: { id: 'b1' },
+  resume_broadcast: { id: 'b1' },
+  cancel_broadcast: { id: 'b1' },
+  list_broadcast_recipients: { id: 'b1', status: 'sent' },
   list_webhook_deliveries: { webhook_id: 'w1' },
   get_webhook_delivery: { webhook_id: 'w1', id: 'd1' },
   resend_webhook_delivery: { webhook_id: 'w1', id: 'd1' },
@@ -575,8 +627,34 @@ const WRAPPED_TOOLS = new Set([
 
 /** Which tool a request belongs to, by method and path. */
 function toolForRequest(method: string, path: string, body: string | undefined): string {
-  const action = body ? (JSON.parse(body) as { action?: string }).action : undefined
+  // The CSV import sends text/csv, not JSON.
+  const json = body && body.trimStart().startsWith('{') ? (JSON.parse(body) as { action?: string }) : undefined
+  const action = json?.action
   if (path === '/mailboxes/delete') return 'delete_mailboxes'
+  if (path.startsWith('/contacts/imports')) return method === 'POST' ? 'import_contacts_csv' : 'get_contact_import'
+  if (path === '/contacts/batch') return 'add_contacts'
+  if (path.startsWith('/contacts/')) return method === 'DELETE' ? 'delete_contact' : 'update_contact'
+  if (path.startsWith('/contacts')) return method === 'POST' ? 'add_contact' : 'list_contacts'
+  if (path.includes('/contacts/') && path.startsWith('/lists/')) return 'remove_contact_from_list'
+  if (path.endsWith('/contacts') && path.startsWith('/lists/')) return 'add_contacts_to_list'
+  if (path.startsWith('/lists/')) return 'delete_list'
+  if (path.startsWith('/lists')) return method === 'POST' ? 'create_list' : 'list_lists'
+  if (path.startsWith('/broadcasts/')) {
+    const action = path.split('?')[0]?.split('/')[3]
+    const byAction: Record<string, string> = {
+      send: 'send_broadcast',
+      pause: 'pause_broadcast',
+      resume: 'resume_broadcast',
+      cancel: 'cancel_broadcast',
+      test: 'send_test_broadcast',
+      recipients: 'list_broadcast_recipients',
+      audience: 'get_broadcast_audience',
+      preview: 'get_broadcast_preview',
+    }
+    if (action) return byAction[action] ?? 'get_broadcast'
+    return method === 'PATCH' ? 'update_broadcast' : method === 'DELETE' ? 'delete_broadcast' : 'get_broadcast'
+  }
+  if (path.startsWith('/broadcasts')) return method === 'POST' ? 'create_broadcast' : 'list_broadcasts'
   if (path.startsWith('/mailboxes/')) {
     if (path.includes('/attachments/')) return 'get_mailbox_attachment'
     if (path.endsWith('/forward')) return 'forward_mailbox'
@@ -731,7 +809,7 @@ describe('tool definitions', () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((tool) => tool.name).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort())
-    expect(tools).toHaveLength(66)
+    expect(tools).toHaveLength(91)
   })
 
   it('gives every tool a description, a title and complete annotations', async () => {
@@ -812,24 +890,35 @@ describe('tool definitions', () => {
     }
     const destructive = [...byName].filter(([, hints]) => hints.destructiveHint).map(([name]) => name)
     expect(destructive.sort()).toEqual([
+      'add_contact',
+      'add_contacts',
       'add_suppression',
       'apply_domain_dns',
       'cancel_batch',
+      'cancel_broadcast',
       'create_mailbox',
+      'delete_broadcast',
+      'delete_contact',
+      'delete_list',
       'delete_mailbox',
       'delete_mailboxes',
       'delete_webhook',
       'enable_dmarc_monitoring',
       'forward_mailbox',
+      'import_contacts_csv',
       'label_mailbox_thread',
       'pause_tenant',
       'publish_template',
       'remove_category_opt_out',
+      'remove_contact_from_list',
       'remove_suppression',
+      'send_broadcast',
       'update_brand',
+      'update_broadcast',
+      'update_contact',
       'update_tenant',
     ])
-    for (const name of ['send_email', 'send_test_webhook_event', 'send_mailbox_message', 'reply_to_mailbox_message']) {
+    for (const name of ['send_email', 'send_test_webhook_event', 'send_mailbox_message', 'reply_to_mailbox_message', 'send_test_broadcast', 'send_broadcast']) {
       expect(byName.get(name), name).toMatchObject({
         readOnlyHint: false,
         idempotentHint: false,

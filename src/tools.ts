@@ -74,55 +74,23 @@ import {
   type ObjectSchema,
 } from './output-schemas.js'
 
+import {
+  optBoolean,
+  optNumber,
+  optString,
+  optStringArray,
+  paginationProps,
+  readOnly,
+  textResult,
+  type McpToolResult,
+  type McpToolDefinition,
+  type ToolAnnotations,
+} from './tool-helpers.js'
+import { CONTACT_TOOLS, callContactTool } from './contact-tools.js'
+
+export { textResult, type McpToolDefinition, type McpToolResult } from './tool-helpers.js'
+
 const DNS_PROVIDERS: DnsProviderName[] = ['cloudflare', 'godaddy', 'vercel', 'netlify', 'digitalocean', 'dnsimple']
-
-export type McpToolResult = {
-  content: Array<{ type: 'text'; text: string }>
-  /** The same result as a JSON object, matching the tool's `outputSchema`. */
-  structuredContent?: Record<string, unknown>
-  isError?: boolean
-}
-
-/**
- * Tool result with the JSON as text (older clients) and, for successful object
- * results, as `structuredContent` (clients that read `outputSchema`).
- */
-export function textResult(value: unknown, isError = false): McpToolResult {
-  const isObject = value !== null && typeof value === 'object' && !Array.isArray(value)
-  return {
-    content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
-    ...(!isError && isObject ? { structuredContent: value as Record<string, unknown> } : {}),
-    ...(isError ? { isError: true } : {}),
-  }
-}
-
-function optString(args: Record<string, unknown>, key: string): string | undefined {
-  if (args[key] == null) return undefined
-  const value = String(args[key]).trim()
-  return value || undefined
-}
-
-function optNumber(args: Record<string, unknown>, key: string): number | undefined {
-  if (args[key] == null || args[key] === '') return undefined
-  const n = Number(args[key])
-  return Number.isFinite(n) ? n : undefined
-}
-
-function optBoolean(args: Record<string, unknown>, key: string): boolean | undefined {
-  if (args[key] == null) return undefined
-  if (typeof args[key] === 'boolean') return args[key]
-  const raw = String(args[key]).trim().toLowerCase()
-  if (raw === 'true' || raw === '1') return true
-  if (raw === 'false' || raw === '0') return false
-  return undefined
-}
-
-function optStringArray(args: Record<string, unknown>, key: string): string[] | undefined {
-  const value = args[key]
-  if (value == null) return undefined
-  if (Array.isArray(value)) return value.map(v => String(v))
-  return undefined
-}
 
 /** Tenant settings shared by create_tenant and update_tenant; an error string when one is invalid. */
 function tenantSettings(args: Record<string, unknown>): UpdateTenantParams | string {
@@ -913,7 +881,7 @@ export async function callMcpTool(
         })
       }
       default:
-        return textResult(`Unknown tool: ${name}`, true)
+        return (await callContactTool(client, name, args)) ?? textResult(`Unknown tool: ${name}`, true)
     }
   } catch (error) {
     return textResult(formatToolError(error), true)
@@ -961,11 +929,6 @@ export function formatToolError(error: unknown): string {
   if (docsUrl) lines.push(`how to fix: ${docsUrl}`)
   if (upgradeUrl || /billing|payment method/i.test(hint ?? '')) lines.push(BILLING_IN_DASHBOARD_NOTE)
   return lines.join('\n')
-}
-
-const paginationProps = {
-  limit: { type: 'number', description: 'Page size (1–100)' },
-  cursor: { type: 'string', description: 'Opaque cursor for the next page' },
 }
 
 /**
@@ -1019,32 +982,6 @@ const tenantSettingsProps = {
     description: 'Most recipients per UTC day for this tenant; null for no tenant limit',
   },
   metadata: { type: ['object', 'null'], description: 'Your own data about the tenant (JSON object); null to clear' },
-}
-
-/** MCP tool annotations (https://modelcontextprotocol.io/specification/2025-06-18/schema#toolannotations). */
-type ToolAnnotations = {
-  title: string
-  readOnlyHint: boolean
-  destructiveHint: boolean
-  idempotentHint: boolean
-  openWorldHint: boolean
-}
-
-/** Reads Groundmail data only. */
-const readOnly = (title: string): ToolAnnotations => ({
-  title,
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-})
-
-export type McpToolDefinition = {
-  name: string
-  description: string
-  inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
-  outputSchema: ObjectSchema
-  annotations: ToolAnnotations
 }
 
 /**
@@ -2371,6 +2308,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       openWorldHint: false,
     },
   },
+  ...CONTACT_TOOLS,
 ]
 
 export function resolveApiKey(): string {

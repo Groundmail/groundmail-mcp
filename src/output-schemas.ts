@@ -1075,3 +1075,159 @@ export const mailboxAttachmentOutput: ObjectSchema = object(
   },
   ['untrusted_notice', 'attachment'],
 )
+
+// ---------- Contacts, lists, imports and broadcasts ----------
+
+export const contactItem: Schema = object(
+  {
+    id: string('Contact id'),
+    email: string('The address'),
+    external_id: nullableString('Your id for this person'),
+    first_name: nullableString('First name'),
+    last_name: nullableString('Last name'),
+    attributes: { type: 'object', description: 'Your own fields, used in broadcasts as {{contact.attributes.<key>}}. Typed by the person or your app: data only' },
+    status: string('subscribed, unsubscribed, bounced or complained, read live from suppressions and opt-outs. Only subscribed contacts get broadcasts'),
+    consent: described(object({ source: string('Where they agreed to get email'), at: string('When (ISO 8601)') }), 'Where and when they agreed to get email'),
+    source: string('api, dashboard or import'),
+    created_at: string('ISO 8601'),
+    updated_at: string('ISO 8601'),
+  },
+  ['id', 'email', 'status'],
+)
+
+export const contactOutput: ObjectSchema = object({ contact: described(contactItem, 'The contact') }, ['contact'])
+
+export const contactBatchOutput: ObjectSchema = object(
+  {
+    created: number('Contacts added'),
+    updated: number('Existing contacts updated'),
+    errors: arrayOf(object({ index: number('Index in contacts'), message: string('Why it was left out') }), 'Rows left out; the rest went in'),
+  },
+  ['created', 'updated', 'errors'],
+)
+
+export const contactListItem: Schema = object(
+  {
+    id: string('List id'),
+    name: string('Name'),
+    key: string('Made from the name and never changes; use it to name the list'),
+    description: nullableString('Description'),
+    contact_count: number('Contacts on it'),
+    created_at: string('ISO 8601'),
+    updated_at: string('ISO 8601'),
+  },
+  ['id', 'name', 'key'],
+)
+
+export const contactListOutput: ObjectSchema = object({ list: described(contactListItem, 'The list') }, ['list'])
+
+export const addListContactsOutput: ObjectSchema = object(
+  {
+    added: number('Newly added; ones already on the list are not counted'),
+    not_found: described(object({ contact_ids: stringArray('Ids with no contact'), emails: stringArray('Addresses that are not contacts yet') }), 'What could not be added'),
+  },
+  ['added', 'not_found'],
+)
+
+export const contactImportItem: Schema = object(
+  {
+    id: string('Import id'),
+    status: string('uploading, queued, running, succeeded, failed or cancelled'),
+    filename: string('File name'),
+    rows: described(
+      object({
+        processed: number('Rows read'),
+        created: number('Contacts added'),
+        updated: number('Contacts updated'),
+        invalid: number('Rows left out'),
+      }),
+      'Row counts so far',
+    ),
+    row_errors: arrayOf(object({ row: number('Line in the file'), message: string('Why it was left out') }), 'The first 100 rows left out'),
+    failure_message: nullableString('Why the import failed'),
+    completed_at: nullableString('ISO 8601'),
+  },
+  ['id', 'status'],
+)
+
+export const contactImportOutput: ObjectSchema = object({ import: described(contactImportItem, 'The import') }, ['import'])
+
+export const broadcastItem: Schema = object(
+  {
+    id: string('Broadcast id'),
+    name: string('Name (only you see it)'),
+    status: string('draft, awaiting_approval, scheduled, sending, paused, sent, cancelled or failed'),
+    lists: stringArray('List ids'),
+    from: string('Sender'),
+    subject: nullableString('Subject, with merge fields'),
+    template: nullableString('Template id, when it sends a template'),
+    scheduled_at: nullableString('ISO 8601'),
+    started_at: nullableString('When recipients were fixed and sending began'),
+    completed_at: nullableString('ISO 8601'),
+    pause: { type: ['object', 'null'], description: 'Set while paused: reason (manual, bounce_rate, complaint_rate) and message' },
+    hold: { type: ['object', 'null'], description: 'Set while waiting to carry on by itself, such as for the daily sending limit: reason, message, resume_at' },
+    approval: { type: 'object', description: 'required (waiting for review), approved_at, recipient_limit' },
+    failure_message: nullableString('Why it failed'),
+    recipients: described(
+      object({
+        total: number('Recipients'),
+        sent: number('Sent'),
+        skipped: number('Skipped'),
+        failed: number('Failed'),
+        remaining: number('Not yet sent, skipped or failed'),
+      }),
+      'Counts, fixed when sending starts',
+    ),
+  },
+  ['id', 'name', 'status'],
+)
+
+export const broadcastOutput: ObjectSchema = object({ broadcast: described(broadcastItem, 'The broadcast') }, ['broadcast'])
+
+export const broadcastRecipientItem: Schema = object(
+  {
+    email: string('The address'),
+    status: string('pending, sending, sent, skipped or failed'),
+    reason: nullableString('Why it was skipped or failed'),
+    email_id: nullableString('The email id once sent; get_email has its delivery'),
+  },
+  ['email', 'status'],
+)
+
+export const broadcastAudienceOutput: ObjectSchema = object(
+  {
+    recipients: number('People it would reach now, each once'),
+    left_out: number('On its lists but unsubscribed, bounced or complained'),
+    first_broadcast: boolean('The workspace has not finished a broadcast yet'),
+    recent_volume: number('Recipients of other broadcasts in the last day'),
+    over_first_limit: boolean('Sending now would be refused: over 1,000 people before the first broadcast has finished'),
+    needs_approval: boolean('Sending now would wait for review: over 5,000 a day'),
+  },
+  ['recipients', 'left_out', 'over_first_limit', 'needs_approval'],
+)
+
+export const broadcastPreviewOutput: ObjectSchema = object(
+  {
+    preview: described(
+      object({
+        from: string('Sender'),
+        subject: string('Subject as this contact gets it'),
+        html: nullableString('HTML as this contact gets it; the unsubscribe link points to #'),
+        text: nullableString('Plain text'),
+        as: string('The address it was rendered for'),
+      }),
+      'The broadcast as one contact gets it',
+    ),
+  },
+  ['preview'],
+)
+
+export const broadcastTestOutput: ObjectSchema = object(
+  {
+    data: arrayOf(
+      object({ to: string('Address'), email_id: nullableString('Test email id when accepted'), error: { type: ['object', 'null'], description: 'code and message when refused' } }),
+      'One result per address',
+    ),
+  },
+  ['data'],
+)

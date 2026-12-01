@@ -34,6 +34,9 @@ export const MCP_SCOPES_SUPPORTED = [
   'mailboxes:read',
   'mailboxes:write',
   'mailboxes:send',
+  'contacts:read',
+  'contacts:write',
+  'broadcasts:write',
   'openid',
   'email',
 ] as const
