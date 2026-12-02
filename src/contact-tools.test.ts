@@ -1,6 +1,6 @@
 import type { Groundmail } from 'groundmail'
 import { describe, expect, it, vi } from 'vitest'
-import { CONTACT_TOOLS, callContactTool } from './contact-tools'
+import { CONTACT_TOOLS, MAX_MCP_CSV_BYTES, callContactTool } from './contact-tools'
 
 function fakeClient() {
   const fn = () => vi.fn().mockResolvedValue({ ok: true })
@@ -47,6 +47,23 @@ describe('contact and broadcast tools', () => {
     }
     expect(client.contacts.create).not.toHaveBeenCalled()
     expect(client.broadcasts.send).not.toHaveBeenCalled()
+  })
+
+  it('takes CSV text up to 1 MB, measured in bytes, and points larger files elsewhere', async () => {
+    expect(MAX_MCP_CSV_BYTES).toBe(1024 * 1024)
+    const tool = CONTACT_TOOLS.find((entry) => entry.name === 'import_contacts_csv')
+    expect(tool?.description).toContain('up to 1 MB')
+    const client = fakeClient()
+    // 600,000 characters, but over 1 MB as UTF-8.
+    const accented = `email\n${'é'.repeat(600_000)}`
+    const refused = await call(client, 'import_contacts_csv', { csv: accented, consent_source: 'x' })
+    expect(refused?.isError).toBe(true)
+    expect(JSON.stringify(refused)).toContain('20 MB')
+    expect(client.contacts.imports.create).not.toHaveBeenCalled()
+
+    const fits = `email\n${'a'.repeat(MAX_MCP_CSV_BYTES - 6)}`
+    expect((await call(client, 'import_contacts_csv', { csv: fits, consent_source: 'x' }))?.isError).toBeFalsy()
+    expect(client.contacts.imports.create).toHaveBeenCalledTimes(1)
   })
 
   it('caps a test at 5 addresses and a batch at 1,000 contacts', async () => {

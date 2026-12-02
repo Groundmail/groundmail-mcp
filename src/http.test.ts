@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
-import { handleHttpRequest } from './http'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { MAX_MCP_REQUEST_BYTES, handleHttpRequest } from './http'
 
 vi.mock('./server.js', () => ({
   createMcpServer: vi.fn(() => ({
@@ -173,5 +174,17 @@ describe('handleHttpRequest', () => {
       'content-type': 'application/json',
     })
     expect(ok.status).toBe(200)
+  })
+
+  it('reads MCP requests up to 16 MiB, more than the transport\'s 4 MiB default', async () => {
+    expect(MAX_MCP_REQUEST_BYTES).toBe(16 * 1024 * 1024)
+    await request('POST', '/mcp', {
+      authorization: `Bearer ${API_KEY}`,
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+    })
+    expect(vi.mocked(StreamableHTTPServerTransport)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxRequestBodySize: MAX_MCP_REQUEST_BYTES }),
+    )
   })
 })

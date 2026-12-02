@@ -37,6 +37,16 @@ import {
 const MAX_TEST_ADDRESSES = 5
 /** The most contacts one add_contacts call takes, as `POST /contacts/batch` does. */
 const MAX_CONTACTS_PER_BATCH = 1000
+/**
+ * The most CSV text `import_contacts_csv` takes, in UTF-8 bytes. JSON escaping can
+ * grow it up to six times on the way (`\u001b` for a control character), and the
+ * hosted server reads requests well over 6x this (MAX_MCP_REQUEST_BYTES): a CSV
+ * that passes here always reaches us, however the client encodes it. The API takes
+ * files up to 20 MB; this is for what fits in one tool call.
+ */
+export const MAX_MCP_CSV_BYTES = 1024 * 1024
+const CSV_TOO_LARGE_MESSAGE =
+  'The CSV is over 1 MB, the most this tool takes. Import it in the dashboard under Contacts, or with groundmail contacts import <file.csv>; both take files up to 20 MB.'
 
 const RECIPIENT_STATUSES: readonly BroadcastRecipientStatus[] = ['pending', 'sending', 'sent', 'skipped', 'failed']
 
@@ -66,7 +76,12 @@ const broadcastFieldsProps = {
   lists: { type: 'array', items: { type: 'string' }, description: 'List keys or ids, up to 20. Each contact gets it once' },
   from: { type: 'string', description: 'Name <address@domain> on a verified domain' },
   reply_to: { type: ['string', 'null'], description: 'Reply-to address; null clears it' },
-  template: { type: ['string', 'null'], description: "A published template's id or alias, instead of subject/html/text. null switches back to writing it here" },
+  design: {
+    type: ['object', 'null'],
+    description:
+      'The content as a block layout, rendered with the workspace brand (logo on top, company footer, brand colors). Only blocks is needed: { "blocks": [ … ] }. Block types: heading { content, level 1-3 }, text { content }, list { items }, button { label, href }, image { src, alt }, divider, spacer, columns { columns: [{ blocks }] }, html { html }. content and each list item are plain text with merge fields such as {{contact.first_name}}. settings may set colors and fonts over the brand. Replaces a template or html/text; null clears it',
+  },
+  template: { type: ['string', 'null'], description: "A published template's id or alias, instead of design or subject/html/text. null switches back to writing it here" },
   subject: { type: ['string', 'null'], description: 'Subject. Merge fields such as {{contact.first_name}} work. With a template, overrides its subject' },
   html: { type: ['string', 'null'], description: 'HTML body. {{unsubscribe_url}} places the unsubscribe link; it is added if missing' },
   text: { type: ['string', 'null'], description: 'Plain-text body' },
@@ -78,6 +93,11 @@ function broadcastFields(args: Record<string, unknown>): UpdateBroadcastParams {
   const out: Record<string, unknown> = {}
   for (const key of Object.keys(broadcastFieldsProps)) {
     if (args[key] === undefined) continue
+    if (key === 'design') {
+      // A layout object passes through as is; the API checks it.
+      out.design = args.design
+      continue
+    }
     out[key] = key === 'lists' ? optStringArray(args, 'lists') : args[key] === null ? null : String(args[key])
   }
   return out as UpdateBroadcastParams
@@ -216,7 +236,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   {
     name: 'import_contacts_csv',
     description:
-      'Import contacts from CSV text (UTF-8, up to 20 MB). The first row names the columns: email is required; first_name, last_name and external_id fill those fields, and other columns become attributes (Plan Name becomes plan_name; a header that starts with a digit gets a leading _, so 2FA becomes _2fa). Rows are added in the background; look up the import by its id to follow progress.',
+      'Import contacts from CSV text (UTF-8, up to 1 MB through this tool; a larger file, up to 20 MB, goes in the dashboard under Contacts, or with groundmail contacts import). The first row names the columns: email is required; first_name, last_name and external_id fill those fields, and other columns become attributes (Plan Name becomes plan_name; a header that starts with a digit gets a leading _, so 2FA becomes _2fa). Rows are added in the background. Progress is available on the import, by its id.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -246,7 +266,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'get_broadcast',
-    description: "A broadcast's status, content and counts. While it sends, hold says when it waits (for the daily limit, say) and when it carries on.",
+    description: "A broadcast's status, content and counts. While it sends, hold says when it waits (for the daily limit, say) and when it carries on. hold.reason mail_server_unavailable means the mail server is not taking email and it tries again on its own. hold.reason content_review means it is under review and does not carry on by itself.",
     inputSchema: { type: 'object', properties: { id: broadcastIdProp }, required: ['id'] },
     outputSchema: broadcastOutput,
     annotations: readOnly('Get broadcast'),
@@ -254,7 +274,7 @@ export const CONTACT_TOOLS: McpToolDefinition[] = [
   {
     name: 'create_broadcast',
     description:
-      'Create a draft broadcast. Nothing is sent. Only name is required; content is a published template or subject with html/text. Merge fields such as {{contact.first_name}} and {{contact.attributes.plan}} are filled per recipient.',
+      'Create a draft broadcast. Nothing is sent. Only name is required. Its content is a block layout (design) rendered with the workspace brand, subject with html/text, or a published template. Merge fields such as {{contact.first_name}} and {{contact.attributes.plan}} are filled per recipient.',
     inputSchema: { type: 'object', properties: broadcastFieldsProps, required: ['name'] },
     outputSchema: broadcastOutput,
     annotations: writes('Create broadcast'),
@@ -422,6 +442,7 @@ export async function callContactTool(client: Groundmail, name: string, args: Re
       const csv = typeof args.csv === 'string' ? args.csv : ''
       const consent = optString(args, 'consent_source')
       if (!csv.trim() || !consent) return missing('csv and consent_source')
+      if (Buffer.byteLength(csv, 'utf8') > MAX_MCP_CSV_BYTES) return textResult(CSV_TOO_LARGE_MESSAGE, true)
       return textResult({
         import: await client.contacts.imports.create(csv, { consent_source: consent, list: optString(args, 'list'), filename: optString(args, 'filename') }),
       })

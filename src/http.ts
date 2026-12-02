@@ -9,6 +9,17 @@ import {
 } from './oauth-metadata.js'
 import { resolveOAuthAccessToken } from './oauth-resolve.js'
 
+/**
+ * The largest MCP request the hosted server reads (the transport's own default is
+ * 4 MiB). JSON escaping can take six bytes a character (`\u0001`, or any non-ASCII
+ * character from a client that escapes them), so a broadcast's html and text at
+ * their limits (1,000,000 characters each) can be 12 MB, and the CSV tool's
+ * `MAX_MCP_CSV_BYTES` 6 MiB; this leaves room for the rest of the call. The ingress
+ * for mcp.groundmail.dev allows a little more, so a body over this gets the
+ * transport's JSON-RPC 413, not an HTML page.
+ */
+export const MAX_MCP_REQUEST_BYTES = 16 * 1024 * 1024
+
 export type HttpServerOptions = {
   port: number
   host?: string
@@ -135,6 +146,7 @@ export async function handleHttpRequest(
   })
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
+    maxRequestBodySize: MAX_MCP_REQUEST_BYTES,
   })
 
   for (const [name, value] of Object.entries(CORS_HEADERS)) {
