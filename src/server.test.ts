@@ -123,6 +123,7 @@ const tenant = {
   default_from_domain: null,
   stream_policy: 'all',
   daily_limit: 500,
+  automation_frequency_cap: null,
   metadata: { plan: 'pro' },
   created_at: NOW,
   updated_at: NOW,
@@ -449,7 +450,35 @@ API_RESPONSES.list_received_emails = {
   ...page,
 }
 
+const frequencyCap = {
+  enabled: true,
+  max_emails: 1,
+  window_hours: 24,
+  quiet_hours: { start: '21:00', end: '08:00', timezone: 'UTC' },
+}
+API_RESPONSES.get_automation_settings = { frequency_cap: frequencyCap }
+API_RESPONSES.update_automation_settings = { frequency_cap: frequencyCap }
+API_RESPONSES.list_automation_runs = {
+  runs: [
+    {
+      id: 'run_1',
+      automation_id: 'aut_1',
+      status: 'waiting',
+      current_step: 1,
+      waiting_for_event: null,
+      wait_timeout_at: NOW,
+      deferred: { reason: 'frequency_cap', until: NOW },
+      deferral_count: 1,
+      last_error: null,
+      created_at: NOW,
+      completed_at: null,
+    },
+  ],
+}
+
 const TOOL_ARGS: Record<string, Record<string, unknown>> = {
+  update_automation_settings: { frequency_cap: { enabled: true, max_emails: 1 } },
+  list_automation_runs: { held: true },
   add_contact: { email: 'ada@example.com', consent_source: 'signup_form', attributes: { plan: 'pro' } },
   add_contacts: { contacts: [{ email: 'ada@example.com' }, { email: 'nope' }], consent_source: 'import' },
   update_contact: { id: 'c1', first_name: 'Ada' },
@@ -631,6 +660,8 @@ function toolForRequest(method: string, path: string, body: string | undefined):
   const json = body && body.trimStart().startsWith('{') ? (JSON.parse(body) as { action?: string }) : undefined
   const action = json?.action
   if (path === '/mailboxes/delete') return 'delete_mailboxes'
+  if (path === '/automations/settings') return method === 'PATCH' ? 'update_automation_settings' : 'get_automation_settings'
+  if (path.startsWith('/automations/runs')) return 'list_automation_runs'
   if (path.startsWith('/contacts/imports')) return method === 'POST' ? 'import_contacts_csv' : 'get_contact_import'
   if (path === '/contacts/batch') return 'add_contacts'
   if (path.startsWith('/contacts/')) return method === 'DELETE' ? 'delete_contact' : 'update_contact'
@@ -809,7 +840,7 @@ describe('tool definitions', () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((tool) => tool.name).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort())
-    expect(tools).toHaveLength(91)
+    expect(tools).toHaveLength(94)
   })
 
   it('gives every tool a description, a title and complete annotations', async () => {

@@ -586,6 +586,60 @@ export const migrationOutput: ObjectSchema = object(
 )
 
 
+const quietHoursSchema: Schema = {
+  type: ['object', 'null'],
+  description: 'No automation email between start and end in the person\'s local time; null for none',
+  properties: {
+    start: string('Local time quiet hours start, HH:MM (24h)'),
+    end: string('Local time they end, HH:MM; earlier than start means they span midnight'),
+    timezone: string('IANA timezone used when the person has no timezone of their own'),
+  },
+}
+
+export const frequencyCapItem: Schema = object(
+  {
+    enabled: boolean('Whether the cap applies'),
+    max_emails: number('Most automation emails one person gets in the window'),
+    window_hours: number('Length of the window in hours'),
+    quiet_hours: quietHoursSchema,
+  },
+  ['enabled', 'max_emails', 'window_hours'],
+)
+
+export const automationSettingsOutput: ObjectSchema = object(
+  { frequency_cap: described(frequencyCapItem, 'Workspace frequency cap for automation email') },
+  ['frequency_cap'],
+)
+
+const automationRunSummary: Schema = object(
+  {
+    id: string('Run id'),
+    automation_id: string('The automation this run belongs to'),
+    status: string('queued, running, waiting, completed, failed or cancelled'),
+    current_step: number('Index of the step the run is on'),
+    waiting_for_event: nullableString('Event the run waits for, if any'),
+    wait_timeout_at: nullableString('When the current wait ends (ISO 8601)'),
+    deferred: {
+      type: ['object', 'null'],
+      description: 'Set while the frequency cap or quiet hours hold this run\'s email',
+      properties: {
+        reason: string('frequency_cap or quiet_hours'),
+        until: nullableString('When the email may go (ISO 8601)'),
+      },
+    },
+    deferral_count: number('How many times the frequency cap held this run'),
+    last_error: nullableString('Latest error, if any'),
+    created_at: string('When the run started (ISO 8601)'),
+    completed_at: nullableString('When the run finished (ISO 8601)'),
+  },
+  ['id', 'automation_id', 'status'],
+)
+
+export const automationRunsOutput: ObjectSchema = object(
+  { runs: arrayOf(automationRunSummary, 'Runs, newest first') },
+  ['runs'],
+)
+
 export const tenantItem: Schema = object(
   {
     id: string('Groundmail tenant id'),
@@ -604,6 +658,11 @@ export const tenantItem: Schema = object(
     default_from_domain: nullableString('Completes a bare from (billing → billing@<domain>) on sends that name this tenant'),
     stream_policy: string('all, or transactional_only (product email is refused for this tenant)'),
     daily_limit: nullableNumber('Most recipients per UTC day for this tenant; null for no tenant limit'),
+    automation_frequency_cap: {
+      ...frequencyCapItem,
+      type: ['object', 'null'],
+      description: 'This tenant\'s own automation frequency cap; null uses the workspace cap',
+    },
     metadata: { type: ['object', 'null'], description: 'Your own data about the tenant' },
     created_at: string('When the tenant was created (ISO 8601)'),
     updated_at: string('When the tenant was last changed (ISO 8601)'),

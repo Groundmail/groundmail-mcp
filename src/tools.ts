@@ -6,6 +6,7 @@ import type {
   Groundmail,
   MigrationResource,
   TenantStreamPolicy,
+  UpdateAutomationSettingsParams,
   UpdateTenantParams,
   WebhookDeliveryStatus,
   WebhookEventType,
@@ -21,6 +22,8 @@ import {
 } from './mailbox-content.js'
 import {
   applyDnsOutput,
+  automationRunsOutput,
+  automationSettingsOutput,
   batchOutput,
   cancelBatchOutput,
   categoryOptOutItem,
@@ -118,6 +121,13 @@ function tenantSettings(args: Record<string, unknown>): UpdateTenantParams | str
       return 'metadata must be an object, or null'
     }
     out.metadata = args.metadata as Record<string, unknown> | null
+  }
+  if (args.automation_frequency_cap !== undefined) {
+    const cap = args.automation_frequency_cap
+    if (cap !== null && (typeof cap !== 'object' || Array.isArray(cap))) {
+      return 'automation_frequency_cap must be an object, or null'
+    }
+    out.automation_frequency_cap = cap as UpdateTenantParams['automation_frequency_cap']
   }
   return out
 }
@@ -501,6 +511,41 @@ export async function callMcpTool(
         }
         return textResult(await client.brand.update(params as Parameters<typeof client.brand.update>[0]))
       }
+      case 'get_automation_settings': {
+        return textResult(await client.automations.getSettings())
+      }
+      case 'update_automation_settings': {
+        const cap = args.frequency_cap
+        if (!cap || typeof cap !== 'object' || Array.isArray(cap)) {
+          return textResult('Missing required argument: frequency_cap (an object)', true)
+        }
+        return textResult(
+          await client.automations.updateSettings({
+            frequency_cap: cap as UpdateAutomationSettingsParams['frequency_cap'],
+          }),
+        )
+      }
+      case 'list_automation_runs': {
+        const automationId = optString(args, 'automation_id')
+        const { runs } = await client.automations.listRuns(automationId ? { automation_id: automationId } : {})
+        const held = optBoolean(args, 'held')
+        const picked = held ? runs.filter((run) => run.deferred) : runs
+        return textResult({
+          runs: picked.map((run) => ({
+            id: run.id,
+            automation_id: run.automation_id,
+            status: run.status,
+            current_step: run.current_step,
+            waiting_for_event: run.waiting_for_event,
+            wait_timeout_at: run.wait_timeout_at,
+            deferred: run.deferred ?? null,
+            deferral_count: run.deferral_count ?? 0,
+            last_error: run.last_error,
+            created_at: run.created_at,
+            completed_at: run.completed_at,
+          })),
+        })
+      }
       case 'list_senders': {
         return textResult(await client.senders.list())
       }
@@ -574,7 +619,7 @@ export async function callMcpTool(
         if (typeof settings === 'string') return textResult(settings, true)
         if (!Object.keys(settings).length) {
           return textResult(
-            'Nothing to update: pass name, default_from_domain, stream_policy, daily_limit or metadata (use pause_tenant / resume_tenant to pause or resume)',
+            'Nothing to update: pass name, default_from_domain, stream_policy, daily_limit, automation_frequency_cap or metadata (use pause_tenant / resume_tenant to pause or resume)',
             true,
           )
         }
@@ -966,6 +1011,29 @@ const tenantProp = (description: string) => ({
   description: `${description}. The tenant's external id (your id for that customer) or its Groundmail id`,
 })
 
+const quietHoursInput = {
+  type: ['object', 'null'],
+  description: 'Quiet hours in the person\'s local time; null for none',
+  properties: {
+    start: { type: 'string', description: 'Start, HH:MM (24h), e.g. 21:00' },
+    end: { type: 'string', description: 'End, HH:MM, e.g. 08:00; earlier than start spans midnight' },
+    timezone: {
+      type: 'string',
+      description: 'IANA timezone used when the contact has no timezone attribute; default UTC',
+    },
+  },
+}
+
+const frequencyCapInput = {
+  type: 'object',
+  properties: {
+    enabled: { type: 'boolean', description: 'Turn the cap on or off' },
+    max_emails: { type: 'number', description: 'Most automation emails one person gets in the window, 1–100' },
+    window_hours: { type: 'number', description: 'Window length in hours, 1–720' },
+    quiet_hours: quietHoursInput,
+  },
+}
+
 const tenantSettingsProps = {
   name: { type: 'string', description: 'Display name' },
   default_from_domain: {
@@ -982,6 +1050,12 @@ const tenantSettingsProps = {
     description: 'Most recipients per UTC day for this tenant; null for no tenant limit',
   },
   metadata: { type: ['object', 'null'], description: 'Your own data about the tenant (JSON object); null to clear' },
+  automation_frequency_cap: {
+    ...frequencyCapInput,
+    type: ['object', 'null'],
+    description:
+      'This tenant\'s own automation frequency cap, used for automation emails that name the tenant; fields left out take the defaults; {"enabled": false} turns the cap off for this tenant; null uses the workspace cap',
+  },
 }
 
 /**
@@ -1677,6 +1751,46 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: 'get_automation_settings',
+    description:
+      'Get the workspace frequency cap for automation email: the most automation emails one person gets in a window, across every automation, and optional quiet hours. Transactional API sends are not counted.',
+    inputSchema: { type: 'object', properties: {} },
+    outputSchema: automationSettingsOutput,
+    annotations: readOnly('Get automation settings'),
+  },
+  {
+    name: 'update_automation_settings',
+    description:
+      'Change the workspace frequency cap for automation email. An email that would go over the cap waits for the next free slot instead of being dropped. Fields left out keep their value.',
+    inputSchema: {
+      type: 'object',
+      properties: { frequency_cap: { ...frequencyCapInput, description: 'The cap fields to change' } },
+      required: ['frequency_cap'],
+    },
+    outputSchema: automationSettingsOutput,
+    annotations: {
+      title: 'Update automation settings',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'list_automation_runs',
+    description:
+      'List recent automation runs with their status and, for an email held by the frequency cap or quiet hours, the reason and when it may go.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        automation_id: { type: 'string', description: 'Only runs of this automation' },
+        held: { type: 'boolean', description: 'true for only runs whose email is held right now' },
+      },
+    },
+    outputSchema: automationRunsOutput,
+    annotations: readOnly('List automation runs'),
+  },
+  {
     name: 'list_senders',
     description:
       'List saved senders: name, address, reply-to and handle, the default first, with how many automations and templates use each.',
@@ -1789,7 +1903,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'update_tenant',
-    description: "Change a tenant's name, default from domain, stream policy, daily limit or metadata.",
+    description:
+      "Change a tenant's name, default from domain, stream policy, daily limit, automation frequency cap or metadata.",
     inputSchema: {
       type: 'object',
       properties: { tenant: tenantProp('The tenant to change'), ...tenantSettingsProps },
