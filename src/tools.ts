@@ -280,12 +280,20 @@ export async function callMcpTool(
       }
       case 'list_received_emails': {
         const inReplyToEmail = optString(args, 'in_reply_to_email')
+        const to = optString(args, 'to')
+        const from = optString(args, 'from')
+        const receivedAfter = optString(args, 'received_after')
+        const receivedBefore = optString(args, 'received_before')
         return textResult(
           await client.receivedEmails.list({
             limit: optNumber(args, 'limit'),
             cursor: optString(args, 'cursor'),
             domain: optString(args, 'domain'),
             ...(inReplyToEmail ? { inReplyToEmail } : {}),
+            ...(to ? { to } : {}),
+            ...(from ? { from } : {}),
+            ...(receivedAfter ? { receivedAfter } : {}),
+            ...(receivedBefore ? { receivedBefore } : {}),
           }),
         )
       }
@@ -1262,7 +1270,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'list_received_emails',
     description:
-      'List emails received on domains with inbound enabled, newest first (bodies left out). A reply to an email you sent through Groundmail has in_reply_to_email: the sent email it answers. Pass in_reply_to_email: msg_… to list the replies to one sent email.',
+      'List emails received on domains with inbound enabled, newest first (bodies left out). Look them up by recipient (to), sender (from) or received_after / received_before; filters combine. A reply to an email you sent through Groundmail has in_reply_to_email: the sent email it answers. Pass in_reply_to_email: msg_… to list the replies to one sent email.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1271,6 +1279,23 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         in_reply_to_email: {
           type: 'string',
           description: 'Only replies to this sent email (msg_…)',
+        },
+        to: {
+          type: 'string',
+          description:
+            'Only emails delivered to this address (the envelope recipient, so cc and bcc count). One bare address; case does not matter',
+        },
+        from: {
+          type: 'string',
+          description: 'Only emails whose From header has this address. One bare address; case does not matter',
+        },
+        received_after: {
+          type: 'string',
+          description: "Only emails received at or after this time. ISO 8601: '2026-12-01' (midnight UTC) or '2026-12-01T09:30:00Z'",
+        },
+        received_before: {
+          type: 'string',
+          description: 'Only emails received before this time (exclusive), same format as received_after',
         },
       },
     },

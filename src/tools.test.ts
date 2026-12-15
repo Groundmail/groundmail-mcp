@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BILLING_IN_DASHBOARD_NOTE, callMcpTool, formatToolError } from './tools'
+import { BILLING_IN_DASHBOARD_NOTE, MCP_TOOLS, callMcpTool, formatToolError } from './tools'
 
 function mockClient() {
   return {
@@ -60,6 +60,48 @@ describe('callMcpTool', () => {
 
     await callMcpTool(client as never, 'list_received_emails', {})
     expect(client.receivedEmails.list).toHaveBeenLastCalledWith({ limit: undefined, cursor: undefined, domain: undefined })
+  })
+
+  it('list_received_emails passes to, from and the received window to the SDK', async () => {
+    const client = mockClient()
+    await callMcpTool(client as never, 'list_received_emails', {
+      to: 'support@acme.com',
+      from: 'billing@vendor.com',
+      received_after: '2026-12-15T09:00:00Z',
+      received_before: '2026-12-16',
+    })
+    expect(client.receivedEmails.list).toHaveBeenCalledWith({
+      limit: undefined,
+      cursor: undefined,
+      domain: undefined,
+      to: 'support@acme.com',
+      from: 'billing@vendor.com',
+      receivedAfter: '2026-12-15T09:00:00Z',
+      receivedBefore: '2026-12-16',
+    })
+
+    const tool = MCP_TOOLS.find((t) => t.name === 'list_received_emails')!
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(
+      expect.arrayContaining(['to', 'from', 'received_after', 'received_before']),
+    )
+  })
+
+  it('list_received_emails builds the exact query string through the SDK', async () => {
+    const { Groundmail } = await import('groundmail')
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ received_emails: [], has_more: false, next_cursor: null }), { status: 200 }),
+    )
+    const client = new Groundmail('gm_test_key', { baseUrl: 'http://localhost:3003/api', fetch: fetchMock })
+    await callMcpTool(client, 'list_received_emails', {
+      to: 'support+billing@acme.com',
+      from: 'billing@vendor.com',
+      received_after: '2026-12-01',
+      received_before: '2026-12-02',
+    })
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'http://localhost:3003/api/received-emails?to=support%2Bbilling%40acme.com&from=billing%40vendor.com&received_after=2026-12-01&received_before=2026-12-02',
+    )
   })
 
   it('import_from_provider passes a Resend key, and Amazon SES credentials and region', async () => {
