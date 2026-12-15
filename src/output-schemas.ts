@@ -457,6 +457,14 @@ export const createWebhookOutput: ObjectSchema = object(
   ['webhook', 'secret'],
 )
 
+export const rotateWebhookSecretOutput: ObjectSchema = object(
+  {
+    webhook: described(webhookItem, 'The webhook endpoint (same id)'),
+    secret: string('The new signing secret. Shown only once, so store it. The old secret no longer works'),
+  },
+  ['webhook', 'secret'],
+)
+
 export const webhookDeliveryOutput: ObjectSchema = object(
   {
     delivery: {

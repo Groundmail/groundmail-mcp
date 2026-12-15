@@ -238,6 +238,7 @@ const API_RESPONSES: Record<string, unknown> = {
   resend_webhook_delivery: { delivery: { id: 'd2', webhook_id: 'w1', event: 'email.delivered', status: 'pending', attempts: [], payload: {} } },
   create_webhook: { webhook, secret: 'whsec_x' },
   delete_webhook: { ok: true },
+  rotate_webhook_secret: { webhook, secret: 'whsec_new' },
   list_suppressions: { data: [suppression], ...page },
   add_suppression: { suppression },
   remove_suppression: { ok: true },
@@ -513,6 +514,7 @@ const TOOL_ARGS: Record<string, Record<string, unknown>> = {
   verify_domain: { domain: 'example.com' },
   create_webhook: { url: 'https://example.com/hooks' },
   delete_webhook: { id: 'wh_1' },
+  rotate_webhook_secret: { id: 'wh_1' },
   add_suppression: { email: 'a@example.com' },
   remove_suppression: { email: 'a@example.com' },
   remove_category_opt_out: { email: 'a@example.com', category: 'newsletter', tenant: 'acme' },
@@ -733,6 +735,7 @@ function toolForRequest(method: string, path: string, body: string | undefined):
   if (path.endsWith('/resend') && path.startsWith('/webhooks/')) return 'resend_webhook_delivery'
   if (/^\/webhooks\/[^/]+\/deliveries\/[^/?]+$/.test(path)) return 'get_webhook_delivery'
   if (path.includes('/deliveries')) return 'list_webhook_deliveries'
+  if (/^\/webhooks\/[^/]+\/secret$/.test(path)) return 'rotate_webhook_secret'
   if (path.startsWith('/webhooks/')) return 'delete_webhook'
   if (path.startsWith('/webhooks')) return method === 'POST' ? 'create_webhook' : 'list_webhooks'
   if (path.startsWith('/suppressions') && path.includes('type=category_opt_out')) {
@@ -840,7 +843,7 @@ describe('tool definitions', () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((tool) => tool.name).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort())
-    expect(tools).toHaveLength(94)
+    expect(tools).toHaveLength(95)
   })
 
   it('gives every tool a description, a title and complete annotations', async () => {
@@ -943,6 +946,7 @@ describe('tool definitions', () => {
       'remove_category_opt_out',
       'remove_contact_from_list',
       'remove_suppression',
+      'rotate_webhook_secret',
       'send_broadcast',
       'update_brand',
       'update_broadcast',

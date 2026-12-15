@@ -24,6 +24,7 @@ function mockClient() {
       list: vi.fn().mockResolvedValue({ webhooks: [], has_more: false, next_cursor: null }),
       create: vi.fn().mockResolvedValue({ webhook: { id: 'wh_1' }, secret: 'whsec_x' }),
       delete: vi.fn().mockResolvedValue({ ok: true }),
+      rotateSecret: vi.fn().mockResolvedValue({ webhook: { id: 'wh_1' }, secret: 'whsec_new' }),
     },
     suppressions: {
       list: vi.fn().mockResolvedValue({ data: [], has_more: false, next_cursor: null }),
@@ -398,6 +399,13 @@ describe('callMcpTool', () => {
 
     await callMcpTool(client as never, 'delete_webhook', { id: 'wh_1' })
     expect(client.webhooks.delete).toHaveBeenCalledWith('wh_1')
+
+    const rotated = await callMcpTool(client as never, 'rotate_webhook_secret', { id: 'wh_1' })
+    expect(client.webhooks.rotateSecret).toHaveBeenCalledWith('wh_1')
+    expect(JSON.stringify(rotated)).toContain('whsec_new')
+    const missing = await callMcpTool(client as never, 'rotate_webhook_secret', {})
+    expect(missing.isError).toBe(true)
+    expect(client.webhooks.rotateSecret).toHaveBeenCalledTimes(1)
   })
 
   it('suppression tools call the SDK', async () => {

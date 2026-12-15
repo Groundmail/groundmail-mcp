@@ -29,6 +29,7 @@ import {
   categoryOptOutItem,
   removeCategoryOptOutOutput,
   createWebhookOutput,
+  rotateWebhookSecretOutput,
   deliverabilityOutput,
   deleteMailboxOutput,
   deleteMailboxesOutput,
@@ -351,6 +352,11 @@ export async function callMcpTool(
         const id = optString(args, 'id')
         if (!id) return textResult('Missing required argument: id', true)
         return textResult(await client.webhooks.delete(id))
+      }
+      case 'rotate_webhook_secret': {
+        const id = optString(args, 'id')
+        if (!id) return textResult('Missing required argument: id', true)
+        return textResult(await client.webhooks.rotateSecret(id))
       }
       case 'list_suppressions': {
         return textResult(
@@ -1410,6 +1416,26 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'rotate_webhook_secret',
+    description:
+      "Replace a webhook endpoint's signing secret. Returns the endpoint and the new secret, shown once. The old secret stops working immediately: from now on every delivery, including retries already queued, is signed with the new one, so the receiver rejects them until it is updated with the new secret. Each call makes another new secret.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Webhook id' },
+      },
+      required: ['id'],
+    },
+    outputSchema: rotateWebhookSecretOutput,
+    annotations: {
+      title: 'Rotate webhook signing secret',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: false,
     },
   },
