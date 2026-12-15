@@ -1,4 +1,5 @@
 import type {
+  AutomationRunStatus,
   CreateMailboxParams,
   CreateMigrationParams,
   DnsProviderName,
@@ -133,6 +134,16 @@ function tenantSettings(args: Record<string, unknown>): UpdateTenantParams | str
   }
   return out
 }
+
+/** `list_automation_runs` status filter: a run's status as the API returns it. */
+const AUTOMATION_RUN_STATUSES = [
+  'queued',
+  'running',
+  'waiting',
+  'completed',
+  'failed',
+  'cancelled',
+] as const satisfies readonly AutomationRunStatus[]
 
 /** `list_emails` status filter: an email's current status, as the API stores it. */
 const EMAIL_STATUSES = [
@@ -571,12 +582,21 @@ export async function callMcpTool(
         )
       }
       case 'list_automation_runs': {
+        const status = optString(args, 'status')
+        if (status && !(AUTOMATION_RUN_STATUSES as readonly string[]).includes(status)) {
+          return textResult(`status must be one of: ${AUTOMATION_RUN_STATUSES.join(', ')}`, true)
+        }
         const automationId = optString(args, 'automation_id')
-        const { runs } = await client.automations.listRuns(automationId ? { automation_id: automationId } : {})
         const held = optBoolean(args, 'held')
-        const picked = held ? runs.filter((run) => run.deferred) : runs
+        const page = await client.automations.listRuns({
+          ...(automationId ? { automation_id: automationId } : {}),
+          ...(status ? { status: status as AutomationRunStatus } : {}),
+          ...(held !== undefined ? { held } : {}),
+          limit: optNumber(args, 'limit'),
+          cursor: optString(args, 'cursor'),
+        })
         return textResult({
-          runs: picked.map((run) => ({
+          runs: page.runs.map((run) => ({
             id: run.id,
             automation_id: run.automation_id,
             status: run.status,
@@ -589,6 +609,8 @@ export async function callMcpTool(
             created_at: run.created_at,
             completed_at: run.completed_at,
           })),
+          has_more: page.has_more ?? false,
+          next_cursor: page.next_cursor ?? null,
         })
       }
       case 'list_senders': {
@@ -1885,12 +1907,22 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'list_automation_runs',
     description:
-      'List recent automation runs with their status and, for an email held by the frequency cap or quiet hours, the reason and when it may go.',
+      'List automation runs, newest first, with their status and, for an email held by the frequency cap or quiet hours, the reason and when it may go. Filter by automation, status or held. Returns up to 100 runs per page; when has_more is true, pass next_cursor as cursor for older runs.',
     inputSchema: {
       type: 'object',
       properties: {
         automation_id: { type: 'string', description: 'Only runs of this automation' },
-        held: { type: 'boolean', description: 'true for only runs whose email is held right now' },
+        status: {
+          type: 'string',
+          enum: [...AUTOMATION_RUN_STATUSES],
+          description: 'Only runs with this status',
+        },
+        held: {
+          type: 'boolean',
+          description: 'true for only runs whose email is held right now; false for every other run',
+        },
+        limit: { type: 'number', description: 'Runs per page, 1 to 100 (default 100)' },
+        cursor: { type: 'string', description: 'next_cursor from the previous page' },
       },
     },
     outputSchema: automationRunsOutput,

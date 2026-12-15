@@ -362,6 +362,63 @@ describe('callMcpTool', () => {
     )
   })
 
+  it('list_automation_runs sends held, status, limit and cursor to the API and returns the page fields', async () => {
+    const { Groundmail } = await import('groundmail')
+    const run = {
+      id: 'run_1',
+      automation_id: 'aut_1',
+      status: 'waiting',
+      current_step: 1,
+      waiting_for_event: null,
+      wait_timeout_at: '2026-12-15T10:00:00.000Z',
+      deferred: { reason: 'frequency_cap', until: '2026-12-15T10:00:00.000Z' },
+      deferral_count: 1,
+      last_error: null,
+      created_at: '2026-12-01T00:00:00.000Z',
+      completed_at: null,
+    }
+    const notHeld = { ...run, id: 'run_2', status: 'completed', deferred: null }
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        // The API decides what is held; the tool passes on whatever it returns.
+        new Response(JSON.stringify({ runs: [run, notHeld], has_more: true, next_cursor: 'cur_2' }), { status: 200 }),
+    )
+    const client = new Groundmail('gm_test_key', { baseUrl: 'http://localhost:3003/api', fetch: fetchMock })
+
+    const result = await callMcpTool(client, 'list_automation_runs', { held: true })
+    expect(fetchMock.mock.calls[0]![0]).toBe('http://localhost:3003/api/automations/runs?held=true')
+    const body = JSON.parse(result.content[0]!.text)
+    expect(body.runs.map((r: { id: string }) => r.id)).toEqual(['run_1', 'run_2'])
+    expect(body.has_more).toBe(true)
+    expect(body.next_cursor).toBe('cur_2')
+
+    await callMcpTool(client, 'list_automation_runs', {
+      automation_id: 'aut_1',
+      status: 'failed',
+      held: false,
+      limit: 20,
+      cursor: 'cur_2',
+    })
+    expect(fetchMock.mock.calls[1]![0]).toBe(
+      'http://localhost:3003/api/automations/runs?automation_id=aut_1&status=failed&held=false&limit=20&cursor=cur_2',
+    )
+
+    const bad = await callMcpTool(client, 'list_automation_runs', { status: 'stuck' })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]?.text).toContain('waiting')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('list_automation_runs lists its filters and page fields in its schemas', () => {
+    const tool = MCP_TOOLS.find((t) => t.name === 'list_automation_runs')!
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['automation_id', 'status', 'held', 'limit', 'cursor']),
+    )
+    expect(Object.keys(tool.outputSchema?.properties ?? {})).toEqual(
+      expect.arrayContaining(['runs', 'has_more', 'next_cursor']),
+    )
+  })
+
   it('list_emails and get_email call the SDK', async () => {
     const client = mockClient()
     await callMcpTool(client as never, 'list_emails', { limit: 10 })

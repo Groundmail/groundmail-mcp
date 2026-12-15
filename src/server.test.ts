@@ -475,6 +475,8 @@ API_RESPONSES.list_automation_runs = {
       completed_at: null,
     },
   ],
+  has_more: false,
+  next_cursor: null,
 }
 
 const TOOL_ARGS: Record<string, Record<string, unknown>> = {

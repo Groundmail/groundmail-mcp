@@ -643,10 +643,7 @@ const automationRunSummary: Schema = object(
   ['id', 'automation_id', 'status'],
 )
 
-export const automationRunsOutput: ObjectSchema = object(
-  { runs: arrayOf(automationRunSummary, 'Runs, newest first') },
-  ['runs'],
-)
+export const automationRunsOutput: ObjectSchema = pagedOutput('runs', automationRunSummary, 'Runs, newest first')
 
 export const tenantItem: Schema = object(
   {
