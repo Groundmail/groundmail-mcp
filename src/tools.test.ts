@@ -272,6 +272,54 @@ describe('callMcpTool', () => {
     expect(missingSubject.content[0]?.text).toMatch(/subject/i)
   })
 
+  it('list_emails forwards status, recipient, every tag and the date window', async () => {
+    const client = mockClient()
+    await callMcpTool(client as never, 'list_emails', {
+      status: 'Held',
+      to: 'jane@acme.com',
+      tag: ['order_id:ord_123', 'vip', ' '],
+      created_after: '2026-12-01',
+      created_before: '2026-12-08T00:00:00Z',
+    })
+    expect(client.emails.list).toHaveBeenCalledWith({
+      limit: undefined,
+      cursor: undefined,
+      status: 'held',
+      to: 'jane@acme.com',
+      tag: ['order_id:ord_123', 'vip'],
+      created_after: '2026-12-01',
+      created_before: '2026-12-08T00:00:00Z',
+    })
+
+    await callMcpTool(client as never, 'list_emails', { tag: 'order_id:ord_123' })
+    expect(client.emails.list).toHaveBeenLastCalledWith({ limit: undefined, cursor: undefined, tag: ['order_id:ord_123'] })
+
+    vi.mocked(client.emails.list).mockClear()
+    const bad = await callMcpTool(client as never, 'list_emails', { status: 'lost' })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]?.text).toContain('held')
+    expect(client.emails.list).not.toHaveBeenCalled()
+  })
+
+  it('list_emails builds the exact query string through the SDK', async () => {
+    const { Groundmail } = await import('groundmail')
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ emails: [], has_more: false, next_cursor: null }), { status: 200 }),
+    )
+    const client = new Groundmail('gm_test_key', { baseUrl: 'http://localhost:3003/api', fetch: fetchMock })
+    await callMcpTool(client, 'list_emails', {
+      status: 'bounced',
+      to: 'jane+billing@acme.com',
+      tag: ['order_id:ord_1', 'vip'],
+      created_after: '2026-12-01',
+      created_before: '2026-12-02',
+    })
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'http://localhost:3003/api/emails?status=bounced&to=jane%2Bbilling%40acme.com&tag=order_id%3Aord_1&tag=vip&created_after=2026-12-01&created_before=2026-12-02',
+    )
+  })
+
   it('list_emails and get_email call the SDK', async () => {
     const client = mockClient()
     await callMcpTool(client as never, 'list_emails', { limit: 10 })

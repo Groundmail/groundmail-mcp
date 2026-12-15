@@ -2,6 +2,7 @@ import type {
   CreateMailboxParams,
   CreateMigrationParams,
   DnsProviderName,
+  EmailStatus,
   EmailWebhookEventType,
   Groundmail,
   MigrationResource,
@@ -133,6 +134,23 @@ function tenantSettings(args: Record<string, unknown>): UpdateTenantParams | str
   return out
 }
 
+/** `list_emails` status filter: an email's current status, as the API stores it. */
+const EMAIL_STATUSES = [
+  'queued',
+  'scheduled',
+  'sent',
+  'delivered',
+  'delayed',
+  'held',
+  'opened',
+  'clicked',
+  'bounced',
+  'complained',
+  'failed',
+  'suppressed',
+  'cancelled',
+] as const satisfies readonly EmailStatus[]
+
 /** An address, or a list of them. */
 function addressArg(args: Record<string, unknown>, key: string): string[] | undefined {
   const single = typeof args[key] === 'string' ? optString(args, key) : undefined
@@ -223,12 +241,25 @@ export async function callMcpTool(
           return textResult('stream must be transactional, product or newsletter', true)
         }
         const stream = streamRaw as 'transactional' | 'product' | 'newsletter' | undefined
+        const status = optString(args, 'status')?.toLowerCase()
+        if (status && !(EMAIL_STATUSES as readonly string[]).includes(status)) {
+          return textResult(`status must be one of: ${EMAIL_STATUSES.join(', ')}`, true)
+        }
+        const to = optString(args, 'to')
+        const tags = (addressArg(args, 'tag') ?? []).map((tag) => tag.trim()).filter(Boolean)
+        const createdAfter = optString(args, 'created_after')
+        const createdBefore = optString(args, 'created_before')
         const result = await client.emails.list({
           limit: optNumber(args, 'limit'),
           cursor: optString(args, 'cursor'),
           ...(typeof args.test === 'boolean' ? { test: args.test } : {}),
           ...(optString(args, 'tenant') ? { tenant: optString(args, 'tenant') } : {}),
           ...(stream ? { stream } : {}),
+          ...(status ? { status: status as EmailStatus } : {}),
+          ...(to ? { to } : {}),
+          ...(tags.length ? { tag: tags } : {}),
+          ...(createdAfter ? { created_after: createdAfter } : {}),
+          ...(createdBefore ? { created_before: createdBefore } : {}),
         })
         return textResult(result)
       }
@@ -1139,7 +1170,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'list_emails',
-    description: 'List recent emails sent from this account. Test emails (test keys, simulator addresses) have test: true.',
+    description:
+      'List emails sent from this account, newest first. Look one up by recipient (to), current status, tag or creation date; filters combine. Test emails (test keys, simulator addresses) have test: true.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1150,6 +1182,29 @@ export const MCP_TOOLS: McpToolDefinition[] = [
           type: 'string',
           enum: ['transactional', 'product', 'newsletter'],
           description: 'Only emails sent on this mail stream',
+        },
+        status: {
+          type: 'string',
+          enum: [...EMAIL_STATUSES],
+          description: "Only emails whose current status is this. An opened email is 'opened', no longer 'delivered'",
+        },
+        to: {
+          type: 'string',
+          description: 'Only emails with this address among their to recipients (not cc or bcc). One bare address; case does not matter',
+        },
+        tag: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 10,
+          description: "Only emails with all of these tags: 'name:value', or 'name' for any value",
+        },
+        created_after: {
+          type: 'string',
+          description: "Only emails created at or after this time. ISO 8601: '2026-12-01' (midnight UTC) or '2026-12-01T09:30:00Z'",
+        },
+        created_before: {
+          type: 'string',
+          description: 'Only emails created before this time (exclusive), same format as created_after',
         },
       },
     },
