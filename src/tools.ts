@@ -7,6 +7,7 @@ import type {
   EmailWebhookEventType,
   Groundmail,
   MigrationResource,
+  TemplateVariableValue,
   TenantStreamPolicy,
   UpdateAutomationSettingsParams,
   UpdateTenantParams,
@@ -227,7 +228,7 @@ export async function callMcpTool(
         const category = categoryRaw as 'transactional' | 'product' | 'newsletter' | undefined
         const variables =
           args.variables && typeof args.variables === 'object' && !Array.isArray(args.variables)
-            ? (args.variables as Record<string, string | number | boolean>)
+            ? (args.variables as Record<string, TemplateVariableValue>)
             : undefined
         const result = await client.emails.send({
           ...(from ? { from } : {}),
@@ -1174,7 +1175,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         template_alias: { type: 'string', description: 'Published template alias' },
         variables: {
           type: 'object',
-          description: 'Template variables when using template_id or template_alias',
+          description:
+            'Template variables when using template_id or template_alias: strings, numbers, booleans, null, and lists or objects of them, e.g. { "vip": true, "items": [{ "name": "Mug", "price": "$12" }] } for {{#if vip}} and {{#each items}}',
           additionalProperties: true,
         },
         category: {
