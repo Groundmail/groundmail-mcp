@@ -1265,9 +1265,9 @@ export const broadcastAudienceOutput: ObjectSchema = object(
   {
     recipients: number('People it would reach now, each once'),
     left_out: number('On its lists but unsubscribed, bounced or complained'),
-    first_broadcast: boolean('The workspace has not finished a broadcast yet'),
-    recent_volume: number('Recipients of other broadcasts that count toward the size limit. Until a broadcast has been delivered to at least 300 people, that is every broadcast so far; after that, the last day.'),
-    over_first_limit: boolean('Sending now would be refused: over 1,000 people before a broadcast has been delivered to at least 300 people, those results are at least a day old, and it stayed under the complaint and bounce limits'),
+    first_broadcast: boolean('The workspace\'s broadcasts, added together, have not been delivered to at least 300 people yet, with those results at least a day old and under the complaint and bounce limits'),
+    recent_volume: number('Recipients of other broadcasts that count toward the size limit. While first_broadcast is true, that is every broadcast so far; after that, the last day.'),
+    over_first_limit: boolean('Sending now would be refused: first_broadcast is true and the broadcasts would reach over 1,000 people in all'),
     needs_approval: boolean('Sending now would wait for review: over 5,000 a day'),
   },
   ['recipients', 'left_out', 'over_first_limit', 'needs_approval'],
