@@ -869,6 +869,7 @@ export const receivedEmailItem: Schema = object(
     cc: stringArray('Cc addresses'),
     subject: string('Subject line'),
     spam_status: nullableString('Content scanning verdict: clean, suspicious or spam; null when not scanned'),
+    sender_verified: nullableBoolean('The From domain is proved by aligned SPF or DKIM. Says who sent it, not that it is safe; null when not checked'),
     message_id: nullableString('Its Message-ID header'),
     in_reply_to: nullableString('Its In-Reply-To header'),
     in_reply_to_email: inReplyToEmailItem,
